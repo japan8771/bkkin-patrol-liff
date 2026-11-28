@@ -621,11 +621,8 @@
         <div class="recfl">📸 ถ่ายรูป (บังคับ 1 รูป)</div>
         <div class="thmbs" id="crCctvThumbs"></div>
         <label class="addph" style="margin-top:8px;">＋<input type="file" accept="image/*" capture="environment" style="display:none;" onchange="crPickCctv(this)"></label>
-        <div class="recfl">ยืนยันสถานะ</div>
-        <label class="okrow"><input type="checkbox" id="crDvr" checked onchange="crCctvToggle()"> DVR ทั้งหมด 9 ตัว ทำงานปกติ</label>
-        <label class="okrow"><input type="checkbox" id="crCam" checked onchange="crCctvToggle()"> กล้องทั้งหมด 127 ตัว ทำงานปกติ</label>
-        <div class="recfl" id="crCctvNoteLbl">รายละเอียด (ถ้ามีปัญหา — กล้องตัวไหนดับ / แจ้งช่างหรือยัง)</div>
-        <textarea id="crCctvNote" class="recfi" style="min-height:54px;" placeholder="เช่น CAM-12 โซน B2 ดับ — แจ้งช่างแล้ว 23:40" oninput="crScheduleSave()"></textarea>
+        <div style="display:none;"><input type="checkbox" id="crDvr" checked><input type="checkbox" id="crCam" checked><div id="crCctvNoteLbl"></div><textarea id="crCctvNote"></textarea></div>
+        <div id="crDvrUI"></div>
       </div>
       <div id="crSaveInd" style="text-align:center;font-size:12px;color:#27ae60;font-weight:700;margin:10px 0 4px;">💾 บันทึกอัตโนมัติ</div>
       <button class="recbtn" onclick="advanceFlow()">✓ เสร็จ — กลับไปลิสต์เดินตรวจ</button>
@@ -2845,7 +2842,7 @@ function _renderThumbs(arr, id){ var el=document.getElementById(id); if(!el)retu
 function _rmThumb(id,i){ var map={crFireThumbs:CR_fire,crElevThumbs:CR_elev,crCctvThumbs:CR_cctv,cpThumbs:CP_photos,coThumbs:CO_photos,ovThumbs:OV_photos,slThumbs:SL_photos}; var arr=map[id]; if(arr){arr.splice(i,1);_renderThumbs(arr,id);} }
 /* Control Room */
 function _applyLiftState(){ document.querySelectorAll('#crScreen .liftb').forEach(function(btn){ var k=((btn.querySelector('.lid')||{}).textContent)||''; var v=CR_elevSt[k]; var ok=!(v===false||v==='down'||v==='DOWN'||v==='เสีย'); btn.className='liftb '+(ok?'ok':'bad'); var st=btn.querySelector('.lst'); if(st)st.textContent=ok?'ปกติ':'เสีย'; }); }
-async function showControlRoom(){ _hideAllMain(); var s=document.getElementById('crScreen'); if(s)s.style.display='block'; window.scrollTo(0,0);
+async function showControlRoom(){ _hideAllMain(); var s=document.getElementById('crScreen'); if(s)s.style.display='block'; window.scrollTo(0,0); crDvrReset(); CR_NOTIFIED=false; CR_CCTV_EXTRA=''; crDvrSync(); crDvrRender();
   try{ var r=await api('getControlRoomToday',{userId:_uid(),shift:_shiftId()});
     if(r&&r.exists){
       CR_fire=(r.firePhotos||[]).slice(); CR_elev=(r.elevPhotos||[]).slice(); CR_cctv=(r.cctvPhotos||[]).slice();
@@ -2854,7 +2851,8 @@ async function showControlRoom(){ _hideAllMain(); var s=document.getElementById(
       document.getElementById('crDvr').checked=(String(r.cctvDvr||'ปกติ').indexOf('ผิด')<0);
       document.getElementById('crCam').checked=(String(r.cctvCam||'ปกติ').indexOf('ผิด')<0);
       var nt=document.getElementById('crCctvNote'); if(nt)nt.value=r.cctvNote||'';
-      CR_elevSt=Object.assign({E01:true,E02:true,E03:true,E04:true,E05:true}, r.elevStatus||{}); _applyLiftState();
+      if(!crDvrLoad(r.cctvDetail)){ CR_CCTV_EXTRA=r.cctvNote||''; } crDvrSync();
+      CR_elevSt=Object.assign({E01:true,E02:true,E03:true,E04:true,E05:true}, r.elevStatus||{}); _applyLiftState(); crDvrRender();
       var sb=document.getElementById('crSubmitBtn'); if(sb)sb.textContent='💾 อัปเดต Control Room';
     }
   }catch(e){}
@@ -2868,12 +2866,13 @@ let __crSaveTimer=null, __crSaving=false;
 function crScheduleSave(){ var ind=document.getElementById('crSaveInd'); if(ind){ind.textContent='💾 กำลังบันทึก...';ind.style.color='#f39c12';} clearTimeout(__crSaveTimer); __crSaveTimer=setTimeout(crAutoSave, 1000); }
 async function crAutoSave(){
   if(__crSaving){ crScheduleSave(); return; }
+  try{ crDvrSync(); }catch(_s){}
   __crSaving=true; var ind=document.getElementById('crSaveInd');
   var p={ userId:_uid(), userName:_uname(), shift:_shiftId(),
     fireTrouble:(document.getElementById('crTrouble')||{}).value||0, fireDisable:(document.getElementById('crDisable')||{}).value||0,
     firePhotos:CR_fire, elevStatus:CR_elevSt, elevPhotos:CR_elev,
     cctvDvr:(document.getElementById('crDvr')||{}).checked?'ปกติ':'ผิดปกติ', cctvCam:(document.getElementById('crCam')||{}).checked?'ปกติ':'ผิดปกติ', cctvPhotos:CR_cctv,
-    cctvNote:(document.getElementById('crCctvNote')||{}).value||'' };
+    cctvNote:(document.getElementById('crCctvNote')||{}).value||'', cctvDetail:crDvrDetailJson() };
   try{
     var _crL0=CR_fire.length,_crE0=CR_elev.length,_crC0=CR_cctv.length; var r=await api('saveControlRoom',p,true);
     if(r&&r.success){
@@ -2882,6 +2881,55 @@ async function crAutoSave(){
     } else if(ind){ind.textContent='⚠️ บันทึกไม่สำเร็จ — ลองแก้อีกครั้ง';ind.style.color='#e74c3c';}
   }catch(e){ if(ind){ind.textContent='⚠️ บันทึกไม่สำเร็จ (เน็ต) — จะลองใหม่';ind.style.color='#e74c3c';} }
   __crSaving=false;
+}
+// ===== CCTV per-DVR (9 DVR · 127 cameras) =====
+var CR_DVR_N=9, CR_CAM_N=127, CR_DVR={}, CR_DVR_SEL=0, CR_NOTIFIED=false, CR_CCTV_EXTRA='';
+var CR_DVR_ISSUES=['ไม่มีฮาร์ดดิสก์','ไม่บันทึกภาพ','เครื่องดับ / ไม่ติด','ไม่แสดงภาพบนจอ','เวลาไม่ตรง','อื่นๆ'];
+function crDvrReset(){ CR_DVR={}; for(var i=1;i<=CR_DVR_N;i++) CR_DVR[i]={st:'ok',issue:'',miss:0,ch:''}; CR_DVR_SEL=0; }
+crDvrReset();
+function crDvrLoad(detail){ crDvrReset(); CR_NOTIFIED=false; CR_CCTV_EXTRA='';
+  try{ var o=(typeof detail==='string')?JSON.parse(detail||'{}'):(detail||{}); if(o&&o.dvr){ Object.keys(o.dvr).forEach(function(k){ var d=o.dvr[k]; if(CR_DVR[k]) CR_DVR[k]={st:d.st==='bad'?'bad':'ok',issue:d.issue||'',miss:Math.max(0,Number(d.miss)||0),ch:d.ch||''}; }); CR_NOTIFIED=!!o.notified; CR_CCTV_EXTRA=o.extra||''; return true; } }catch(e){}
+  return false; }
+function crDvrStats(){ var bad=[], miss=[], tot=0; for(var i=1;i<=CR_DVR_N;i++){ var d=CR_DVR[i]; if(d.st==='bad') bad.push(i); if(d.miss>0){ miss.push(i); tot+=d.miss; } } return {bad:bad,miss:miss,missTot:tot}; }
+function crDvrNoteText(){ var st=crDvrStats(), parts=[];
+  for(var i=1;i<=CR_DVR_N;i++){ var d=CR_DVR[i], seg=[]; if(d.st==='bad') seg.push(d.issue||'มีปัญหา'); if(d.miss>0) seg.push('กล้องหาย '+d.miss+(d.ch?' ('+d.ch+')':'')); if(seg.length) parts.push('DVR '+i+' '+seg.join(', ')); }
+  if(!parts.length) return CR_CCTV_EXTRA||'';
+  return parts.join(' · ')+(st.missTot?' (กล้องหายรวม '+st.missTot+'/'+CR_CAM_N+')':'')+(CR_NOTIFIED?' · แจ้งช่างแล้ว':' · ยังไม่ได้แจ้งช่าง')+(CR_CCTV_EXTRA?' · '+CR_CCTV_EXTRA:''); }
+function crDvrSync(){ var st=crDvrStats(); var a=document.getElementById('crDvr'), b=document.getElementById('crCam'), n=document.getElementById('crCctvNote');
+  if(a) a.checked=!st.bad.length; if(b) b.checked=!st.missTot; if(n) n.value=crDvrNoteText(); }
+function crDvrDetailJson(){ return JSON.stringify({v:1,dvrN:CR_DVR_N,camN:CR_CAM_N,dvr:CR_DVR,notified:CR_NOTIFIED,extra:CR_CCTV_EXTRA}); }
+function crDvrChange(){ crDvrSync(); crDvrRender(); crScheduleSave(); }
+function crDvrSet(k,v){ var d=CR_DVR[CR_DVR_SEL]; if(!d) return; if(k==='st'){ d.st=v; if(v==='bad'&&!d.issue) d.issue=CR_DVR_ISSUES[1]; } else if(k==='issue'){ d.issue=v; } else if(k==='miss'){ d.miss=Math.max(0,d.miss+v); } crDvrChange(); }
+function crDvrRender(){ var box=document.getElementById('crDvrUI'); if(!box) return; var st=crDvrStats();
+  function tile(i){ var d=CR_DVR[i], bad=d.st==='bad', m=d.miss>0, sel=(CR_DVR_SEL===i);
+    var bg=bad?'#FDECEC':(m?'#FEF5E2':'#E7F5EE'), bc=bad?'#E57373':(m?'#EBC77A':'#9ED9B8'), tc=bad?'#C53030':(m?'#8a5a00':'#1E8E5A');
+    var sub=bad?('⚠ '+_esc(d.issue)):(m?('กล้องหาย '+d.miss):'ปกติ'); if(bad&&m) sub+='<br>กล้องหาย '+d.miss;
+    return '<div onclick="CR_DVR_SEL=(CR_DVR_SEL==='+i+'?0:'+i+');crDvrRender()" style="border:2px solid '+(sel?'#1565C0':bc)+';background:'+bg+';border-radius:12px;padding:10px 4px;text-align:center;cursor:pointer;'+(sel?'box-shadow:0 0 0 3px rgba(21,101,192,.25);':'')+'"><div style="font-size:15px;font-weight:800;color:#16244a;">DVR '+i+'</div><div style="font-size:10.5px;font-weight:700;color:'+tc+';margin-top:3px;line-height:1.3;">'+sub+'</div></div>'; }
+  var h='<div style="display:flex;gap:8px;margin:12px 0 10px;">'
+   +'<div style="flex:1;border-radius:10px;padding:9px;text-align:center;background:'+(st.bad.length?'#FDECEC':'#E7F5EE')+';"><div style="font-size:11px;color:#56607a;">DVR ทำงานปกติ</div><div style="font-size:20px;font-weight:800;color:'+(st.bad.length?'#C53030':'#1E8E5A')+';">'+(CR_DVR_N-st.bad.length)+' / '+CR_DVR_N+'</div></div>'
+   +'<div style="flex:1;border-radius:10px;padding:9px;text-align:center;background:'+(st.missTot?'#FEF5E2':'#E7F5EE')+';"><div style="font-size:11px;color:#56607a;">กล้องทำงาน</div><div style="font-size:20px;font-weight:800;color:'+(st.missTot?'#8a5a00':'#1E8E5A')+';">'+(CR_CAM_N-st.missTot)+' / '+CR_CAM_N+'</div></div></div>'
+   +'<div class="recfl">แตะ DVR ที่มีปัญหา (ค่าเริ่มต้น = ปกติทุกตัว)</div>'
+   +'<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">';
+  for(var i=1;i<=CR_DVR_N;i++) h+=tile(i);
+  h+='</div>';
+  var d=CR_DVR[CR_DVR_SEL];
+  if(d){ h+='<div style="border:1.5px solid #1565C0;border-radius:14px;padding:12px;margin-top:12px;background:#F4F8FE;">'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><div style="font-size:14px;font-weight:800;color:#1565C0;">DVR '+CR_DVR_SEL+' — ตั้งค่าสถานะ</div><button onclick="CR_DVR_SEL=0;crDvrRender()" style="border:none;background:none;font-size:13px;font-weight:700;color:#56607a;">ปิด ✕</button></div>'
+    +'<div style="font-size:12px;font-weight:700;color:#56607a;margin-bottom:6px;">ตัวเครื่อง DVR</div><div style="display:flex;gap:8px;margin-bottom:10px;">'
+    +'<button onclick="crDvrSet(\'st\',\'ok\')" style="flex:1;padding:11px;border-radius:10px;font-weight:800;border:2px solid '+(d.st==='ok'?'#1E8E5A':'#d0d4dd')+';background:'+(d.st==='ok'?'#E7F5EE':'#fff')+';color:#1E8E5A;">✓ ปกติ</button>'
+    +'<button onclick="crDvrSet(\'st\',\'bad\')" style="flex:1;padding:11px;border-radius:10px;font-weight:800;border:2px solid '+(d.st==='bad'?'#C53030':'#d0d4dd')+';background:'+(d.st==='bad'?'#FDECEC':'#fff')+';color:#C53030;">⚠ มีปัญหา</button></div>';
+    if(d.st==='bad'){ h+='<div style="font-size:12px;font-weight:700;color:#56607a;margin-bottom:6px;">อาการ (เลือก 1)</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">'
+      +CR_DVR_ISSUES.map(function(x){ var on=d.issue===x; return '<button onclick="crDvrSet(\'issue\',\''+x+'\')" style="padding:7px 11px;border-radius:16px;font-size:12px;font-weight:700;border:1.5px solid '+(on?'#C53030':'#d0d4dd')+';background:'+(on?'#C53030':'#fff')+';color:'+(on?'#fff':'#56607a')+';">'+x+'</button>'; }).join('')+'</div>'; }
+    h+='<div style="font-size:12px;font-weight:700;color:#56607a;margin-bottom:6px;">กล้องที่หาย / ภาพดับ ใน DVR นี้</div>'
+    +'<div style="display:flex;align-items:center;justify-content:center;gap:18px;"><button onclick="crDvrSet(\'miss\',-1)" style="width:46px;height:46px;border-radius:12px;font-size:22px;font-weight:800;border:1.5px solid #d0d4dd;background:#fff;color:#16244a;">−</button><div style="font-size:30px;font-weight:800;min-width:40px;text-align:center;color:'+(d.miss?'#8a5a00':'#16244a')+';">'+d.miss+'</div><button onclick="crDvrSet(\'miss\',1)" style="width:46px;height:46px;border-radius:12px;font-size:22px;font-weight:800;border:none;background:#1abc9c;color:#fff;">+</button><div style="font-size:12px;color:#8b8fa3;">ตัว</div></div>'
+    +'<input id="crDvrCh" value="'+_esc(d.ch)+'" oninput="CR_DVR[CR_DVR_SEL].ch=this.value;crDvrSync();crScheduleSave()" placeholder="ระบุช่องกล้อง (ไม่บังคับ) เช่น CH 5, CH 12" style="width:100%;margin-top:10px;padding:10px;border-radius:10px;border:1.5px solid #d0d4dd;font-size:13px;">'
+    +'</div>'; }
+  h+='<div style="margin-top:12px;"><button onclick="crDvrReset();crDvrChange()" style="width:100%;padding:10px;border-radius:10px;border:1.5px dashed #aab2c0;background:#fff;color:#56607a;font-weight:700;font-size:12.5px;">✓ ทุก DVR และกล้องปกติ (รีเซ็ต)</button></div>';
+  if(st.bad.length||st.missTot) h+='<label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;font-weight:700;color:#16244a;"><input type="checkbox" '+(CR_NOTIFIED?'checked':'')+' onchange="CR_NOTIFIED=this.checked;crDvrChange()" style="width:20px;height:20px;"> แจ้งช่างแล้ว</label>';
+  h+='<div class="recfl" style="margin-top:12px;">หมายเหตุเพิ่มเติม (ไม่บังคับ)</div><input id="crCctvExtra" value="'+_esc(CR_CCTV_EXTRA)+'" oninput="CR_CCTV_EXTRA=this.value;crDvrSync();crScheduleSave()" placeholder="เช่น ช่างนัดเข้ามาพรุ่งนี้ 10:00" style="width:100%;padding:10px;border-radius:10px;border:1.5px solid #d0d4dd;font-size:13px;">';
+  var note=crDvrNoteText(); if(st.bad.length||st.missTot) h+='<div style="margin-top:10px;font-size:11.5px;color:#56607a;background:#f4f6f9;border-radius:8px;padding:8px;">ลงรายงานอัตโนมัติ: <b>'+_esc(note)+'</b></div>';
+  var keepFocus=document.activeElement&&document.activeElement.id; box.innerHTML=h;
+  if(keepFocus==='crDvrCh'||keepFocus==='crCctvExtra'){ var el=document.getElementById(keepFocus); if(el){ el.focus(); try{ el.setSelectionRange(el.value.length,el.value.length); }catch(e){} } }
 }
 // CCTV: ติ๊กออก (ไม่ปกติ) → ไฮไลต์ช่องรายละเอียด + บังคับกรอก
 function crCctvToggle(){
@@ -2892,6 +2940,7 @@ function crCctvToggle(){
   crScheduleSave();
 }
 async function crSubmit(){
+  try{ crDvrSync(); }catch(_s){}
   if(CR_fire.length<2){ showToast('ถ่ายรูป Fire Alarm 2 รูป (ระบบ + Control Panel)','error'); return; }
   if(CR_elev.length<1){ showToast('ถ่ายรูประบบลิฟต์ 1 รูป','error'); return; }
   if(CR_cctv.length<1){ showToast('ถ่ายรูป CCTV 1 รูป','error'); return; }
@@ -2902,7 +2951,7 @@ async function crSubmit(){
     fireTrouble:document.getElementById('crTrouble').value||0, fireDisable:document.getElementById('crDisable').value||0,
     firePhotos:CR_fire, elevStatus:CR_elevSt, elevPhotos:CR_elev,
     cctvDvr:document.getElementById('crDvr').checked?'ปกติ':'ผิดปกติ', cctvCam:document.getElementById('crCam').checked?'ปกติ':'ผิดปกติ', cctvPhotos:CR_cctv,
-    cctvNote:(document.getElementById('crCctvNote')||{}).value||'' };
+    cctvNote:(document.getElementById('crCctvNote')||{}).value||'', cctvDetail:crDvrDetailJson() };
   try{ var r=await api('saveControlRoom',p,true);
     if(r&&r.success){ __crDone=true; showToast('✅ บันทึก Control Room แล้ว — เริ่มเดินตรวจได้','success'); CR_fire=[];CR_elev=[];CR_cctv=[]; advanceFlow(); }
     else { showToast('บันทึกไม่สำเร็จ','error'); btn.disabled=false; btn.textContent=_orig; }
