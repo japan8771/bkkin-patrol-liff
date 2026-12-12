@@ -1312,10 +1312,12 @@ function renderProgress() {
       endBtn.style.cursor = 'not-allowed';
       endBtn.textContent = '🔒 ต้องตรวจครบ ' + done + '/' + total + ' ก่อน';
     } else if (total > 0 && done === total) {
-      endBtn.disabled = false;
-      endBtn.style.opacity = '1';
-      endBtn.style.cursor = 'pointer';
-      endBtn.textContent = '🏁 จบกะ + ส่งรายงาน';
+      if (!_applyEndLock(endBtn)) {
+        endBtn.disabled = false;
+        endBtn.style.opacity = '1';
+        endBtn.style.cursor = 'pointer';
+        endBtn.textContent = '🏁 จบกะ + ส่งรายงาน';
+      }
     }
   }
 }
@@ -2422,8 +2424,18 @@ async function submitHandoverNote() {
   }
 }
 
+/* 2026-12: end-shift opens 3 hours before the scheduled end (no exceptions; the server checks too) */
+function _endLock(){ try{ var id=(typeof currentShift!=='undefined'&&currentShift&&currentShift.id)||_shiftId(); var d=SHIFT_DEFS[id]; if(!d) return null;
+  var t=_bkkParts(), n=t.h*60+t.mi, st=d.start*60, en=d.end*60, left;
+  if(d.start<d.end){ if(n<st-60) return null; left=en-n; } else { left=(n>=st)?(1440-n)+en:en-n; }
+  if(left<=180) return null; var al=(en-180+1440)%1440, w=left-180;
+  return {allowAt:String(Math.floor(al/60)).padStart(2,'0')+':'+String(al%60).padStart(2,'0'), wait:(w>=60?Math.floor(w/60)+' ชม. ':'')+(w%60)+' นาที'}; }catch(e){ return null; } }
+function _applyEndLock(btn){ var L=_endLock(); if(!L||!btn) return false; btn.disabled=true; btn.style.opacity='0.55'; btn.style.cursor='not-allowed'; btn.textContent='🔒 จบกะได้ตั้งแต่ '+L.allowAt+' น. (อีก '+L.wait+')'; return true; }
+setInterval(function(){ try{ var b=document.getElementById('endPatrolBtn'); if(!b||b.style.display==='none') return; var tx=b.textContent||''; if(/ต้องตรวจครบ|กำลังสร้าง/.test(tx)) return;
+  if(!_applyEndLock(b) && /จบกะได้ตั้งแต่/.test(tx)){ b.disabled=false; b.style.opacity='1'; b.style.cursor='pointer'; b.textContent='🏁 จบกะ + ส่งรายงาน'; } }catch(e){} }, 30000);
 async function confirmEndPatrol() {
   if (window.__endingBusy) return;
+  var __L=_endLock(); if(__L){ showToast('🔒 ยังจบกะไม่ได้ — จบกะได้ตั้งแต่ '+__L.allowAt+' น. (อีก '+__L.wait+')','error'); return; }
   window.__endingBusy = true;
   try {
   // F1: Guard — block if not all checkpoints done
