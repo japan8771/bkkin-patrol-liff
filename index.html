@@ -624,8 +624,17 @@
         <div style="display:none;"><input type="checkbox" id="crDvr" checked><input type="checkbox" id="crCam" checked><div id="crCctvNoteLbl"></div><textarea id="crCctvNote"></textarea></div>
         <div id="crDvrUI"></div>
       </div>
+      <div class="reccard" id="crFaCard">
+        <div class="recttl">🩹 กระเป๋าปฐมพยาบาล · First Aid Bag<span class="recpill">บังคับ</span></div>
+        <div class="recfl">📸 ถ่ายรูปภายในกระเป๋ายา (บังคับ 1 รูป)</div>
+        <div class="thmbs" id="crFaThumbs"></div>
+        <label class="addph" style="margin-top:8px;">＋<input type="file" accept="image/*" capture="environment" style="display:none;" onchange="crPickFa(this)"></label>
+        <div class="recfl">ของในกระเป๋าครบไหม</div>
+        <div id="crFaBtns" style="display:flex;gap:8px;"></div>
+        <div id="crFaNoteWrap" style="display:none;margin-top:10px;"><div class="recfl" style="color:#e74c3c;font-weight:700;">ระบุของที่ขาด / ใกล้หมด (จำเป็น)</div><textarea id="crFaNote" class="recfi" style="min-height:54px;" placeholder="เช่น พลาสเตอร์ปิดแผลหมด, แอลกอฮอล์เหลือน้อย" oninput="CR_faNote=this.value;crScheduleSave()"></textarea></div>
+      </div>
       <div id="crSaveInd" style="text-align:center;font-size:12px;color:#27ae60;font-weight:700;margin:10px 0 4px;">💾 บันทึกอัตโนมัติ</div>
-      <button class="recbtn" onclick="advanceFlow()">✓ เสร็จ — กลับไปลิสต์เดินตรวจ</button>
+      <button class="recbtn" onclick="crFinish()">✓ เสร็จ — กลับไปลิสต์เดินตรวจ</button>
     </div>
   </div>
 
@@ -1361,7 +1370,7 @@ async function renderShiftFlow(){
   if(crEl){
     crEl.innerHTML = crDone
       ? '<div class="flowstep done" onclick="showControlRoom()"><div class="fno">✓</div><div class="ftx"><b>🏢 Control Room — ตรวจแล้ว</b><small>Fire · Elevator · CCTV · แตะเพื่อแก้ไข</small></div><div class="fgo">›</div></div>'
-      : '<div class="flowstep crtodo" onclick="showControlRoom()"><div class="fno">0</div><div class="ftx"><b>🏢 ① Control Room<span class="freq">บังคับก่อน</span></b><small>ตรวจ Fire / Elevator / CCTV — แตะเพื่อตรวจ</small></div><div class="fgo">›</div></div>';
+      : '<div class="flowstep crtodo" onclick="showControlRoom()"><div class="fno">0</div><div class="ftx"><b>🏢 ① Control Room<span class="freq">บังคับก่อน</span></b><small>ตรวจ Fire / Elevator / CCTV / First Aid — แตะเพื่อตรวจ</small></div><div class="fgo">›</div></div>';
   }
   renderCheckpoints();
   var total=currentCheckpoints.length;
@@ -2816,6 +2825,16 @@ function _hideAllMain(){['homeMenu','helpPanel','handoverHistScreen','swapScreen
 /* ===== Control Room / Car Park / Contractor (records before patrol) ===== */
 var __crDone=false;
 var CR_fire=[], CR_elev=[], CR_cctv=[], CR_elevSt={E01:true,E02:true,E03:true,E04:true,E05:true};
+var CR_fa=[], CR_faSt='', CR_faNote='';
+function crFaRender(){ var b=document.getElementById('crFaBtns'); if(!b) return;
+  function bt(v,lbl,col,bg){ var on=CR_faSt===v; return '<button onclick="crFaSet(\''+v+'\')" style="flex:1;padding:12px;border-radius:10px;font-weight:800;font-size:14px;border:2px solid '+(on?col:'#d0d4dd')+';background:'+(on?bg:'#fff')+';color:'+col+';">'+lbl+'</button>'; }
+  b.innerHTML=bt('ครบ','✓ ครบ','#1E8E5A','#E7F5EE')+bt('ไม่ครบ','⚠ ไม่ครบ','#C53030','#FDECEC');
+  var w=document.getElementById('crFaNoteWrap'); if(w) w.style.display=(CR_faSt==='ไม่ครบ')?'block':'none';
+  var n=document.getElementById('crFaNote'); if(n && n.value!==CR_faNote) n.value=CR_faNote; }
+function crFaSet(v){ CR_faSt=v; crFaRender(); crScheduleSave(); }
+async function crPickFa(inp){ await _recPick(inp, CR_fa, 'crFaThumbs', 1); crScheduleSave(); }
+function crFaMissing(){ if(!CR_fa.length) return 'ถ่ายรูปภายในกระเป๋าปฐมพยาบาล 1 รูป'; if(!CR_faSt) return 'เลือกว่าของในกระเป๋าปฐมพยาบาล ครบ / ไม่ครบ'; if(CR_faSt==='ไม่ครบ' && !String(CR_faNote||'').trim()) return 'ระบุของที่ขาดในกระเป๋าปฐมพยาบาล'; return ''; }
+function crFinish(){ var m=crFaMissing(); if(m){ showToast('🩹 '+m,'error'); try{ document.getElementById('crFaCard').scrollIntoView({behavior:'smooth',block:'center'}); }catch(e){} return; } advanceFlow(); }
 var CP_photos=[], CO_photos=[], CO_EDIT_ROW=0;
 function _imgUrl(u){ u=String(u||''); if(u.indexOf('data:')===0)return u; var m=u.match(/\/d\/([\w-]+)/); if(m)return 'https://lh3.googleusercontent.com/d/'+m[1]+'=w300'; var m2=u.match(/[-\w]{25,}/); return m2?('https://lh3.googleusercontent.com/d/'+m2[0]+'=w300'):u; }
 function _uid(){ return (typeof userProfile!=='undefined' && userProfile && userProfile.userId)||''; }
@@ -2851,14 +2870,15 @@ async function _recPick(inp, arr, thumbId, max){
 function _fileToDataURL(file){ return new Promise(function(res,rej){ var r=new FileReader(); r.onload=function(e){res(e.target.result);}; r.onerror=rej; r.readAsDataURL(file); }); }
 function _renderThumbs(arr, id){ var el=document.getElementById(id); if(!el)return;
   el.innerHTML=arr.map(function(d,i){ return '<div class="thmb"><img src="'+_imgUrl(d)+'"><button onclick="_rmThumb(\''+id+'\','+i+')">×</button></div>'; }).join(''); }
-function _rmThumb(id,i){ var map={crFireThumbs:CR_fire,crElevThumbs:CR_elev,crCctvThumbs:CR_cctv,cpThumbs:CP_photos,coThumbs:CO_photos,ovThumbs:OV_photos,slThumbs:SL_photos}; var arr=map[id]; if(arr){arr.splice(i,1);_renderThumbs(arr,id);} }
+function _rmThumb(id,i){ var map={crFireThumbs:CR_fire,crElevThumbs:CR_elev,crCctvThumbs:CR_cctv,crFaThumbs:CR_fa,cpThumbs:CP_photos,coThumbs:CO_photos,ovThumbs:OV_photos,slThumbs:SL_photos}; var arr=map[id]; if(arr){arr.splice(i,1);_renderThumbs(arr,id);} }
 /* Control Room */
 function _applyLiftState(){ document.querySelectorAll('#crScreen .liftb').forEach(function(btn){ var k=((btn.querySelector('.lid')||{}).textContent)||''; var v=CR_elevSt[k]; var ok=!(v===false||v==='down'||v==='DOWN'||v==='เสีย'); btn.className='liftb '+(ok?'ok':'bad'); var st=btn.querySelector('.lst'); if(st)st.textContent=ok?'ปกติ':'เสีย'; }); }
-async function showControlRoom(){ _hideAllMain(); var s=document.getElementById('crScreen'); if(s)s.style.display='block'; window.scrollTo(0,0); crDvrReset(); CR_NOTIFIED=false; CR_CCTV_EXTRA=''; crDvrSync(); crDvrRender();
+async function showControlRoom(){ _hideAllMain(); var s=document.getElementById('crScreen'); if(s)s.style.display='block'; window.scrollTo(0,0); crDvrReset(); CR_NOTIFIED=false; CR_CCTV_EXTRA=''; crDvrSync(); crDvrRender(); CR_fa=[]; CR_faSt=''; CR_faNote=''; _renderThumbs(CR_fa,'crFaThumbs'); crFaRender();
   try{ var r=await api('getControlRoomToday',{userId:_uid(),shift:_shiftId()});
     if(r&&r.exists){
       CR_fire=(r.firePhotos||[]).slice(); CR_elev=(r.elevPhotos||[]).slice(); CR_cctv=(r.cctvPhotos||[]).slice();
       _renderThumbs(CR_fire,'crFireThumbs'); _renderThumbs(CR_elev,'crElevThumbs'); _renderThumbs(CR_cctv,'crCctvThumbs');
+      CR_fa=(r.faPhotos||[]).slice(); CR_faSt=r.faStatus||''; CR_faNote=r.faNote||''; _renderThumbs(CR_fa,'crFaThumbs'); crFaRender();
       document.getElementById('crTrouble').value=r.fireTrouble||0; document.getElementById('crDisable').value=r.fireDisable||0;
       document.getElementById('crDvr').checked=(String(r.cctvDvr||'ปกติ').indexOf('ผิด')<0);
       document.getElementById('crCam').checked=(String(r.cctvCam||'ปกติ').indexOf('ผิด')<0);
@@ -2884,12 +2904,12 @@ async function crAutoSave(){
     fireTrouble:(document.getElementById('crTrouble')||{}).value||0, fireDisable:(document.getElementById('crDisable')||{}).value||0,
     firePhotos:CR_fire, elevStatus:CR_elevSt, elevPhotos:CR_elev,
     cctvDvr:(document.getElementById('crDvr')||{}).checked?'ปกติ':'ผิดปกติ', cctvCam:(document.getElementById('crCam')||{}).checked?'ปกติ':'ผิดปกติ', cctvPhotos:CR_cctv,
-    cctvNote:(document.getElementById('crCctvNote')||{}).value||'', cctvDetail:crDvrDetailJson() };
+    cctvNote:(document.getElementById('crCctvNote')||{}).value||'', cctvDetail:crDvrDetailJson(), faPhotos:CR_fa, faStatus:CR_faSt, faNote:CR_faNote };
   try{
-    var _crL0=CR_fire.length,_crE0=CR_elev.length,_crC0=CR_cctv.length; var r=await api('saveControlRoom',p,true);
+    var _crL0=CR_fire.length,_crE0=CR_elev.length,_crC0=CR_cctv.length,_crF0=CR_fa.length; var r=await api('saveControlRoom',p,true);
     if(r&&r.success){
       if(ind){ind.textContent='✓ บันทึกแล้ว';ind.style.color='#27ae60';}
-      try{ var g=await api('getControlRoomToday',{userId:_uid(),shift:_shiftId()}); if(g&&g.exists){ CR_fire = (CR_fire.length===_crL0)?((g.firePhotos||[]).slice()):CR_fire; CR_elev = (CR_elev.length===_crE0)?((g.elevPhotos||[]).slice()):CR_elev; CR_cctv = (CR_cctv.length===_crC0)?((g.cctvPhotos||[]).slice()):CR_cctv; _renderThumbs(CR_fire,'crFireThumbs'); _renderThumbs(CR_elev,'crElevThumbs'); _renderThumbs(CR_cctv,'crCctvThumbs'); } }catch(e){}
+      try{ var g=await api('getControlRoomToday',{userId:_uid(),shift:_shiftId()}); if(g&&g.exists){ CR_fire = (CR_fire.length===_crL0)?((g.firePhotos||[]).slice()):CR_fire; CR_elev = (CR_elev.length===_crE0)?((g.elevPhotos||[]).slice()):CR_elev; CR_cctv = (CR_cctv.length===_crC0)?((g.cctvPhotos||[]).slice()):CR_cctv; _renderThumbs(CR_fire,'crFireThumbs'); _renderThumbs(CR_elev,'crElevThumbs'); _renderThumbs(CR_cctv,'crCctvThumbs'); CR_fa=(CR_fa.length===_crF0)?((g.faPhotos||[]).slice()):CR_fa; _renderThumbs(CR_fa,'crFaThumbs'); } }catch(e){}
     } else if(ind){ind.textContent='⚠️ บันทึกไม่สำเร็จ — ลองแก้อีกครั้ง';ind.style.color='#e74c3c';}
   }catch(e){ if(ind){ind.textContent='⚠️ บันทึกไม่สำเร็จ (เน็ต) — จะลองใหม่';ind.style.color='#e74c3c';} }
   __crSaving=false;
@@ -2956,6 +2976,7 @@ async function crSubmit(){
   if(CR_fire.length<2){ showToast('ถ่ายรูป Fire Alarm 2 รูป (ระบบ + Control Panel)','error'); return; }
   if(CR_elev.length<1){ showToast('ถ่ายรูประบบลิฟต์ 1 รูป','error'); return; }
   if(CR_cctv.length<1){ showToast('ถ่ายรูป CCTV 1 รูป','error'); return; }
+  var __fam=crFaMissing(); if(__fam){ showToast('🩹 '+__fam,'error'); return; }
   var _cctvBad=(!document.getElementById('crDvr').checked)||(!document.getElementById('crCam').checked);
   if(_cctvBad && !((document.getElementById('crCctvNote')||{}).value||'').trim()){ showToast('CCTV ไม่ปกติ — ต้องระบุรายละเอียด (กล้องตัวไหน / แจ้งช่างหรือยัง)','error'); var _nt=document.getElementById('crCctvNote'); if(_nt){_nt.style.borderColor='#e74c3c';_nt.focus();_nt.scrollIntoView({behavior:'smooth',block:'center'});} return; }
   var btn=document.getElementById('crSubmitBtn'); var _orig=btn.textContent; btn.disabled=true; btn.textContent='กำลังบันทึก...';
@@ -2963,9 +2984,9 @@ async function crSubmit(){
     fireTrouble:document.getElementById('crTrouble').value||0, fireDisable:document.getElementById('crDisable').value||0,
     firePhotos:CR_fire, elevStatus:CR_elevSt, elevPhotos:CR_elev,
     cctvDvr:document.getElementById('crDvr').checked?'ปกติ':'ผิดปกติ', cctvCam:document.getElementById('crCam').checked?'ปกติ':'ผิดปกติ', cctvPhotos:CR_cctv,
-    cctvNote:(document.getElementById('crCctvNote')||{}).value||'', cctvDetail:crDvrDetailJson() };
+    cctvNote:(document.getElementById('crCctvNote')||{}).value||'', cctvDetail:crDvrDetailJson(), faPhotos:CR_fa, faStatus:CR_faSt, faNote:CR_faNote };
   try{ var r=await api('saveControlRoom',p,true);
-    if(r&&r.success){ __crDone=true; showToast('✅ บันทึก Control Room แล้ว — เริ่มเดินตรวจได้','success'); CR_fire=[];CR_elev=[];CR_cctv=[]; advanceFlow(); }
+    if(r&&r.success){ __crDone=true; showToast('✅ บันทึก Control Room แล้ว — เริ่มเดินตรวจได้','success'); CR_fire=[];CR_elev=[];CR_cctv=[];CR_fa=[]; advanceFlow(); }
     else { showToast('บันทึกไม่สำเร็จ','error'); btn.disabled=false; btn.textContent=_orig; }
   }catch(e){ showToast('ผิดพลาด','error'); btn.disabled=false; btn.textContent=_orig; }
 }
