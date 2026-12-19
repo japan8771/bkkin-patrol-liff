@@ -1439,14 +1439,21 @@ function renderCheckpoints() {
       const done = checkedIn[cp.id];
       const isIssue = done && (String(done.status).toLowerCase() === 'issue');
       const isRandom = cp.id.startsWith('GF');
-      const cls = done ? (isIssue ? 'issue' : 'done') : '';
+      const qPend = !!(done && done.pending);
+      const qFail = (!done && typeof _ckFailedFor === 'function') ? _ckFailedFor(cp.id) : null;
+      const cls = (done ? (isIssue ? 'issue' : 'done') : '') + (qPend ? ' mi-q' + (done.wait ? ' mi-qwait' : '') : '') + (qFail ? ' mi-qfail' : '');
       // ใช้ timeStr ที่ backend pre-format มาจาก Bangkok TZ (ไม่ต้อง parse client-side)
       const time = done ? (done.timeStr || new Date(done.time).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' })) : '';
       const photoCount = done && done.photoCount ? done.photoCount : 0;
       // Build tag pills if done
       let tagsHtml = '';
+      if (qFail) {
+        const fe = String(qFail.err || 'ส่งไม่สำเร็จ').replace(/</g,'&lt;').substring(0,60);
+        tagsHtml += `<div class="cp-tags"><span class="cp-tag mi-qtag mi-qtagf">❌ ส่งไม่สำเร็จ — ${fe}</span></div>`;
+      }
       if (done) {
         tagsHtml += '<div class="cp-tags">';
+        if (qPend) tagsHtml += done.wait ? '<span class="cp-tag mi-qtag mi-qtagw">⚠️ รอส่ง · ลองใหม่อัตโนมัติ</span>' : '<span class="cp-tag mi-qtag">⏳ กำลังส่ง…</span>';
         if (isIssue) tagsHtml += `<span class="cp-tag issue">⚠️ Issue ${time}</span>`;
         else tagsHtml += `<span class="cp-tag done">✓ ${time}</span>`;
         if (photoCount) tagsHtml += `<span class="cp-tag photo">📷 ${photoCount}</span>`;
@@ -1463,7 +1470,11 @@ function renderCheckpoints() {
             ${done ? '' : `<div class="cp-zone">${cp.zone || ''}</div>`}
             ${tagsHtml}
           </div>
-          ${done
+          ${qPend
+            ? `<button class="cp-btn cp-btn-secondary" onclick="_ckTap('${cp.id}')">${done.wait ? '↻ ส่งเลย' : '⏳ ส่งอยู่'}</button>`
+            : qFail
+            ? `<button class="cp-btn" onclick="openCheckinModal('${cp.id}')">✎ ส่งใหม่</button>`
+            : done
             ? `<button class="cp-btn cp-btn-secondary" onclick="openCheckinModal('${cp.id}')">🖼 จัดการ</button>`
             : (__crComplete
                 ? `<button class="cp-btn" onclick="openCheckinModal('${cp.id}')">เช็คอิน</button>`
@@ -4137,5 +4148,267 @@ button,.flowstep,.liftb,.swseg,.hhtab,.shift-pick,.addph{transition:transform .1
   try{ new MutationObserver(function(ms){ ms.forEach(function(m){ var t=m.target.nodeType===3?m.target.parentNode:m.target; if(t&&t.id&&saveFns[t.id]){ var bad=/⚠/.test(t.textContent||''); t.classList.toggle('mi-retry', bad); if(bad && !/แตะเพื่อส่งใหม่/.test(t.textContent)) t.textContent=t.textContent+' · แตะเพื่อส่งใหม่'; } }); }).observe(document.body,{subtree:true,childList:true,characterData:true}); }catch(e){}
 })();
 </script>
+<style id="mi2-style">
+.cp.mi-q{border-left-color:#3b82f6!important}
+.cp.mi-qwait{border-left-color:#f59e0b!important}
+.cp.mi-qfail{border-left-color:#ef4444!important}
+html body .cp.mi-q{border-color:rgba(96,165,250,.45)!important;background:linear-gradient(180deg,rgba(96,165,250,.12),rgba(96,165,250,.03))!important}
+html body .cp.mi-qwait{border-color:rgba(245,158,11,.55)!important;background:linear-gradient(180deg,rgba(245,158,11,.14),rgba(245,158,11,.04))!important}
+html body .cp.mi-qfail{border-color:rgba(239,68,68,.55)!important;background:linear-gradient(180deg,rgba(239,68,68,.13),rgba(239,68,68,.03))!important}
+.cp-tag.mi-qtag{background:rgba(59,130,246,.16);color:#2563eb;font-weight:800}
+.cp-tag.mi-qtagw{background:rgba(245,158,11,.2);color:#b45309}
+.cp-tag.mi-qtagf{background:rgba(239,68,68,.16);color:#dc2626}
+#miQ{position:fixed;top:calc(44px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:100000;background:rgba(29,78,216,.94);color:#fff;font-size:12.5px;font-weight:800;padding:7px 14px;border-radius:16px;box-shadow:0 6px 18px rgba(0,0,0,.25);display:none;cursor:pointer;max-width:92vw;text-align:center;line-height:1.35}
+#miQ.wait{background:rgba(180,83,9,.95)}
+#miQ.fail{background:rgba(185,28,28,.95)}
+#miFlash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:100002;transition:opacity .16s ease-out}
+#miProg{position:sticky;top:calc(6px + env(safe-area-inset-top));z-index:50;display:none;align-items:center;gap:10px;margin:0 0 10px;padding:8px 12px;border-radius:14px;background:rgba(16,24,40,.9);color:#e6f6f3;font-size:13px;font-weight:800;box-shadow:0 6px 16px rgba(0,0,0,.18)}
+#miProg .mpb{flex:1;height:6px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden}
+#miProg .mpf{height:100%;width:0;background:linear-gradient(90deg,#34d399,#10b981);transition:width .35s ease-out}
+#miProg .mpn{display:inline-block}
+.mi-pop{animation:miPop .38s ease-out}
+@keyframes miPop{0%{transform:scale(1)}40%{transform:scale(1.28)}100%{transform:scale(1)}}
+.mi-doneck{display:inline-block;margin-left:6px;animation:miPop .5s ease-out}
+#miPtr{position:fixed;top:calc(6px + env(safe-area-inset-top));left:50%;z-index:100000;width:38px;height:38px;margin-left:-19px;border-radius:50%;background:rgba(16,24,40,.9);color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px;opacity:0;transform:translateY(-40px);pointer-events:none;box-shadow:0 6px 16px rgba(0,0,0,.25)}
+#miPtr.spin span{display:inline-block;animation:miSpin .8s linear infinite}
+@keyframes miSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){ #miFlash{display:none} .mi-pop,.mi-doneck{animation:none!important} }
+</style>
+<script id="mi2-js">
+(function(){
+  if(window.__mi2) return; window.__mi2=true;
+  function safe(fn){ try{ return fn(); }catch(e){ try{ console.warn('mi2',e); }catch(_){} } }
+  function vibe(p){ safe(function(){ if(typeof _miVibe==='function') _miVibe(p); else if(navigator.vibrate) navigator.vibrate(p); }); }
+  function uid(){ return (typeof userProfile!=='undefined' && userProfile && userProfile.userId) || ''; }
+  function curShift(){ return (typeof currentShift!=='undefined' && currentShift && currentShift.id) || ''; }
+
+  /* ===================== 8. checkpoint save without waiting ===================== */
+  var Q=[], busy=false, timer=null, failed={}, drainCb=null;
+  var DBN='bkkin-ckq', ST='q', db=null;
+  function idb(){ return new Promise(function(res){ try{ if(db) return res(db); if(!window.indexedDB) return res(null); var r=indexedDB.open(DBN,1); r.onupgradeneeded=function(){ try{ r.result.createObjectStore(ST,{keyPath:'key'}); }catch(e){} }; r.onsuccess=function(){ db=r.result; res(db); }; r.onerror=function(){ res(null); }; r.onblocked=function(){ res(null); }; }catch(e){ res(null); } }); }
+  function strip(it){ var o={}; for(var k in it){ if(k!=='gpsP' && k!=='st' && k!=='next') o[k]=it[k]; } return o; }
+  function dbPut(it){ return idb().then(function(d){ if(!d) return; return new Promise(function(res){ try{ var tx=d.transaction(ST,'readwrite'); tx.objectStore(ST).put(strip(it)); tx.oncomplete=res; tx.onerror=res; tx.onabort=res; }catch(e){ res(); } }); }); }
+  function dbDel(key){ return idb().then(function(d){ if(!d) return; return new Promise(function(res){ try{ var tx=d.transaction(ST,'readwrite'); tx.objectStore(ST).delete(key); tx.oncomplete=res; tx.onerror=res; tx.onabort=res; }catch(e){ res(); } }); }); }
+  function dbAll(){ return idb().then(function(d){ if(!d) return []; return new Promise(function(res){ try{ var tx=d.transaction(ST,'readonly'); var rq=tx.objectStore(ST).getAll(); rq.onsuccess=function(){ res(rq.result||[]); }; rq.onerror=function(){ res([]); }; }catch(e){ res([]); } }); }); }
+
+  function newKey(){ var r=''; try{ var a=new Uint8Array(8); crypto.getRandomValues(a); for(var i=0;i<a.length;i++) r+=('0'+a[i].toString(16)).slice(-2); }catch(e){ r=Math.random().toString(16).slice(2)+Math.random().toString(16).slice(2); } return 'ck'+Date.now().toString(36)+r; }
+  function isHard(res){ if(!res || res.success) return false; if(res.retry || res.stack) return false; if(res.needControlRoom) return true; return /not registered|Guard status|อย่างน้อย 1 รูป|Unknown action/i.test(String(res.error||'')); }
+  async function post(payload, ms){
+    var ctrl=(typeof AbortController!=='undefined')?new AbortController():null; var t=ctrl?setTimeout(function(){ try{ctrl.abort();}catch(e){} }, ms):null;
+    try{ var r=await fetch(GAS_ENDPOINT,{method:'POST',body:JSON.stringify(payload),headers:{'Content-Type':'text/plain;charset=utf-8'},signal:ctrl?ctrl.signal:undefined}); var txt=await r.text(); return JSON.parse(txt); }
+    finally{ if(t) clearTimeout(t); }
+  }
+  function pendingEntry(it){ return { pending:true, q:it.key, wait:it.st==='wait', logId:null, time:it.queuedAt, timeStr:'', status:it.status==='Issue'?'issue':'normal', photoCount:(it.photos||[]).length, note:it.note||'' }; }
+  function refreshUI(){ safe(function(){ renderProgress(); }); safe(function(){ renderCheckpoints(); }); pill(); }
+  function syncEntry(it){ if(typeof checkedIn==='undefined') return; if(it.uid!==uid() || it.shift!==curShift()) return; var c=checkedIn[it.cpId]; if(!c || c.q===it.key) checkedIn[it.cpId]=pendingEntry(it); }
+  var pillEl=null;
+  function pill(){
+    if(!pillEl){ pillEl=document.createElement('div'); pillEl.id='miQ'; pillEl.setAttribute('role','status'); pillEl.onclick=function(){ Q.forEach(function(x){ if(x.st==='wait'){ x.next=0; } }); kick(); }; document.body.appendChild(pillEl); }
+    var mine=Q.filter(function(x){ return x.uid===uid(); }), w=mine.filter(function(x){ return x.st==='wait'; }).length, f=Object.keys(failed).length;
+    if(!mine.length && !f){ pillEl.style.display='none'; return; }
+    pillEl.style.display='block';
+    if(f && !mine.length){ pillEl.className='fail'; pillEl.textContent='❌ ส่งไม่สำเร็จ '+f+' จุด — แตะจุดสีแดงเพื่อส่งใหม่'; return; }
+    if(w){ pillEl.className='wait'; pillEl.textContent='⚠️ รอส่ง '+mine.length+' จุด · เน็ตหลุด ระบบลองใหม่เอง · แตะเพื่อส่งเลย'; }
+    else { pillEl.className=''; pillEl.textContent='📤 กำลังส่ง '+mine.length+' จุด… ใช้งานต่อได้เลย'; }
+  }
+  function backoff(n){ return [4000,8000,15000,30000,45000,60000][Math.min(n,5)]; }
+  function schedule(){ clearTimeout(timer); var nx=null; Q.forEach(function(x){ if(x.st==='wait' && (nx===null || x.next<nx)) nx=x.next; }); if(nx!==null) timer=setTimeout(kick, Math.max(500, nx-Date.now())); }
+  async function sendOne(it){
+    it.st='sending'; syncEntry(it); refreshUI();
+    if(it.gpsP){ try{ var g=await it.gpsP; if(g){ it.lat=g.lat; it.lng=g.lng; it.acc=g.accuracy; } }catch(e){} it.gpsP=null; dbPut(it); }
+    var payload={ action:'checkin', userId:it.uid, userName:it.uname, shift:it.shift, checkpointId:it.cpId, checkpointName:it.cpName, status:it.status, checklist:it.checklist, note:it.note, photos:it.photos,
+      lat:it.lat==null?null:it.lat, lng:it.lng==null?null:it.lng, gpsAccuracy:it.acc==null?null:it.acc, clientKey:it.key, ageMs:Math.max(0, Date.now()-it.queuedAt) };
+    var res=null, err=null;
+    try{ res=await post(payload, 60000); }catch(e){ err=e; }
+    if(res && res.success){
+      Q=Q.filter(function(x){ return x!==it; }); dbDel(it.key);
+      if(typeof checkedIn!=='undefined' && it.uid===uid() && it.shift===curShift()){ var c=checkedIn[it.cpId]; if(!c || c.q===it.key){ checkedIn[it.cpId]={ logId:res.logId, time:it.queuedAt, timeStr:'', status:it.status==='Issue'?'issue':'normal', photoCount:res.photoCount||(it.photos||[]).length, note:it.note||'' }; } }
+      refreshUI(); return;
+    }
+    if(isHard(res)){
+      Q=Q.filter(function(x){ return x!==it; }); dbDel(it.key);
+      failed[it.cpId]={ item:it, err:(res&&res.error)||'ส่งไม่สำเร็จ', ctl:!!(res&&res.needControlRoom) };
+      if(typeof checkedIn!=='undefined' && checkedIn[it.cpId] && checkedIn[it.cpId].q===it.key) delete checkedIn[it.cpId];
+      refreshUI(); vibe([30,60,30]);
+      safe(function(){ showToast('❌ '+it.cpName+': '+((res&&res.error)||'ส่งไม่สำเร็จ')+' — แตะจุดนั้นเพื่อส่งใหม่','error',{ms:7000}); });
+      return;
+    }
+    it.tries=(it.tries||0)+1; it.st='wait'; it.next=Date.now()+backoff(it.tries-1); it.lastErr=(err&&err.message)||(res&&res.error)||'';
+    syncEntry(it); refreshUI();
+  }
+  async function kick(){
+    if(busy) return; busy=true; clearTimeout(timer);
+    try{ while(true){ var now=Date.now(); var it=null; for(var i=0;i<Q.length;i++){ if(Q[i].st!=='sending' && (Q[i].st!=='wait' || Q[i].next<=now)){ it=Q[i]; break; } } if(!it) break; await sendOne(it); } }
+    finally{ busy=false; schedule(); pill(); if(!Q.length){ var cb=drainCb; drainCb=null; if(cb) safe(cb); } }
+  }
+  function afterDrain(){ drainCb=function(){ safe(function(){ api('getTodayPatrol',{userId:uid()}).then(function(t){ if(t && t.history){ history=t.history; } safe(function(){ renderHistory(); }); }).catch(function(){}); }); }; }
+
+  window._ckFailedFor=function(cpId){ var f=failed[cpId]; return (f && f.item.uid===uid() && f.item.shift===curShift()) ? f : null; };
+  window._ckTap=function(cpId){ var any=false; Q.forEach(function(x){ if(x.cpId===cpId){ any=true; if(x.st==='wait') x.next=0; } }); if(any){ safe(function(){ showToast('⏳ กำลังส่งจุดนี้ — รอสักครู่ ใช้งานต่อได้','',{ms:2500}); }); kick(); } else { safe(function(){ renderCheckpoints(); }); } };
+  window._ckPendingCount=function(){ return Q.filter(function(x){ return x.uid===uid(); }).length; };
+  window._ckQueue=function(){ return Q; };
+  window._ckKick=kick;
+
+  /* keep pending entries when lists are reloaded from the server */
+  if(typeof _ciFromHistory==='function'){
+    var _ciOrig=_ciFromHistory;
+    _ciFromHistory=function(hist, shiftId, backendCI){
+      var ci=_ciOrig.apply(this, arguments);
+      safe(function(){ var sh=shiftId||curShift(); Q.forEach(function(it){ if(it.uid===uid() && it.shift===sh && !ci[it.cpId]) ci[it.cpId]=pendingEntry(it); }); });
+      return ci;
+    };
+  }
+
+  /* GPS is fetched while the guard takes photos, so saving never waits for it */
+  var gpsPre=null, gpsAt=0;
+  if(typeof openCheckinModal==='function'){
+    var _openOrig=openCheckinModal;
+    openCheckinModal=function(cpId){
+      var c=(typeof checkedIn!=='undefined')?checkedIn[cpId]:null;
+      if(c && c.pending){ window._ckTap(cpId); return; }
+      var r=_openOrig.apply(this, arguments);
+      safe(function(){ if(!c){ gpsAt=Date.now(); gpsPre=getGpsCoords(8000); } });
+      safe(function(){ var f=window._ckFailedFor(cpId); if(f && !c){ checkinPhotos=(f.item.photos||[]).slice(0,10); renderCheckinPhotos(); updateSubmitState();
+        var n=document.getElementById('cm_note'); if(n) n.value=f.item.note||'';
+        Object.keys(f.item.checklist||{}).forEach(function(k){ var cb=document.getElementById('ck_'+k); if(cb){ cb.checked=!!f.item.checklist[k]; try{ updateChecklistVisual(k); }catch(e){} } });
+        if(f.ctl){ showToast('🔒 ตรวจ Control Room ให้เสร็จก่อน แล้วกดยืนยันอีกครั้ง (รูปยังอยู่)','error',{ms:5000}); } } });
+      return r;
+    };
+  }
+
+  if(typeof submitCheckin==='function'){
+    var _subOrig=submitCheckin;
+    submitCheckin=async function(){
+      if(editLogId || window.__CKQ_OFF) return _subOrig.apply(this, arguments);
+      var it=null;
+      try{
+        if(!__crDone){ try{ var _st=await api('getControlRoomStatus',{userId:_uid(),shift:_shiftId()}); __crDone=!!(_st&&_st.done); }catch(e){} if(!__crDone){ try{showToast('🔒 ตรวจ Control Room ก่อนเริ่มเดินตรวจ','error');}catch(e){} showControlRoom(); return; } }
+        if(!selectedCp) return;
+        if(checkinPhotos.length===0){ document.getElementById('cm_photoArea').classList.add('error'); showToast('ต้องมีรูปอย่างน้อย 1 รูป!','error'); return; }
+        var checklist={}, anyFailed=false;
+        (appConfig.checklistItems||[]).forEach(function(item){ var el=document.getElementById('ck_'+item.key); var ok=el?el.checked:true; checklist[item.key]=ok; if(!ok) anyFailed=true; });
+        var note=document.getElementById('cm_note').value.trim();
+        if(anyFailed && !note){ showToast('มีรายการไม่ผ่าน — ต้องระบุหมายเหตุ','error'); return; }
+        var gp=(gpsPre && Date.now()-gpsAt<5*60000)?gpsPre:getGpsCoords(4000); gpsPre=null;
+        it={ key:newKey(), uid:userProfile.userId, uname:userProfile.displayName, shift:currentShift.id, cpId:selectedCp.id, cpName:selectedCp.name, status:anyFailed?'Issue':'Normal',
+             checklist:checklist, note:note, photos:checkinPhotos.slice(0,10), queuedAt:Date.now(), tries:0, st:'new', gpsP:gp };
+      }catch(e){ return _subOrig.apply(this, arguments); }
+      /* from here the record is safe: in memory + saved on the phone, then sent in the background */
+      Q.push(it); delete failed[it.cpId]; dbPut(it);
+      checkedIn[it.cpId]=pendingEntry(it);
+      var nPh=it.photos.length;
+      safe(function(){ closeCheckinModal(); });
+      refreshUI();
+      vibe(15);
+      safe(function(){ showToast(it.status==='Issue' ? '✓ บันทึกแล้ว (พบ Issue → แจ้ง Manager เมื่อส่งถึง)' : '✓ บันทึกแล้ว '+nPh+' รูป · กำลังส่งเบื้องหลัง', it.status==='Issue'?'error':'success'); });
+      afterDrain(); kick();
+      safe(function(){ var t=currentCheckpoints.length, d=Object.keys(checkedIn).filter(function(id){ return currentCheckpoints.find(function(c){ return c.id===id; }); }).length; if(t>0 && d>=t) setTimeout(function(){ safe(function(){ advanceFlow(); }); }, 900); });
+    };
+  }
+
+  /* ending the shift waits until every checkpoint has reached the server */
+  if(typeof confirmEndPatrol==='function'){
+    var _endOrig=confirmEndPatrol;
+    confirmEndPatrol=async function(){
+      var n=window._ckPendingCount();
+      if(n>0){ Q.forEach(function(x){ if(x.st==='wait') x.next=0; }); kick(); showToast('📤 ยังส่งข้อมูลอีก '+n+' จุด — รอให้ส่งครบก่อนจบกะ (ไม่ต้องทำซ้ำ)','error',{ms:4500}); return; }
+      if(Object.keys(failed).length){ showToast('❌ มีจุดที่ส่งไม่สำเร็จ — แตะจุดสีแดงเพื่อส่งใหม่ก่อนจบกะ','error',{ms:4500}); return; }
+      return _endOrig.apply(this, arguments);
+    };
+  }
+
+  window.addEventListener('online', function(){ Q.forEach(function(x){ if(x.st==='wait') x.next=0; }); kick(); });
+  document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible'){ Q.forEach(function(x){ if(x.st==='wait') x.next=0; }); kick(); } });
+
+  /* restore anything that was not sent before the app was closed */
+  setTimeout(function(){ dbAll().then(function(rows){
+    var now=Date.now(), dropped=0;
+    rows.forEach(function(r){ if(!r || !r.key) return; if(Q.some(function(x){ return x.key===r.key; })) return;
+      if(now-(r.queuedAt||0) > 11*3600000){ dropped++; dbDel(r.key); return; }
+      r.st='wait'; r.next=0; Q.push(r); });
+    if(rows.length){ Q.sort(function(a,b){ return a.queuedAt-b.queuedAt; }); Q.forEach(syncEntry); refreshUI(); kick(); }
+    if(dropped) safe(function(){ showToast('⚠️ มีข้อมูลเก่าเกิน 11 ชม. ที่ส่งไม่ถึง '+dropped+' จุด — ระบบยกเลิกแล้ว','error',{ms:6000}); });
+  }); }, 1500);
+
+  /* ===================== 9. photo: white flash + move to the next step ===================== */
+  function flash(){ safe(function(){ var f=document.getElementById('miFlash'); if(!f){ f=document.createElement('div'); f.id='miFlash'; document.body.appendChild(f); } f.style.opacity='.6'; setTimeout(function(){ f.style.opacity='0'; }, 120); }); vibe(15); }
+  function reduced(){ try{ return matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){ return false; } }
+  if(typeof handleCheckinPhoto==='function'){
+    var _hcpOrig=handleCheckinPhoto;
+    handleCheckinPhoto=async function(event){
+      var cap=false; try{ cap=event.target.hasAttribute('capture'); }catch(e){}
+      var before=checkinPhotos.length;
+      var r=await _hcpOrig.apply(this, arguments);
+      safe(function(){ if(checkinPhotos.length>before){ if(cap) flash();
+        if(before===0 && !editLogId){ var lbl=null; document.querySelectorAll('#checkinModal .modal-section-label').forEach(function(el){ if(!lbl && /รายการตรวจสอบ/.test(el.textContent)) lbl=el; });
+          if(lbl) setTimeout(function(){ safe(function(){ lbl.scrollIntoView({behavior:reduced()?'auto':'smooth', block:'start'}); }); }, 250); } } });
+      return r;
+    };
+  }
+  if(typeof _recPick==='function'){
+    var _rpOrig=_recPick;
+    _recPick=async function(inp, arr){ var cap=false; try{ cap=inp.hasAttribute('capture'); }catch(e){} var b=arr?arr.length:0; var r=await _rpOrig.apply(this, arguments); safe(function(){ if(cap && arr && arr.length>b) flash(); }); return r; };
+  }
+
+  /* ===================== 10. progress chip that follows the list ===================== */
+  var lastDone=-1, prog=null, cardVisible=true;
+  function progEl(){ if(prog) return prog; var list=document.getElementById('checkpointsList'); if(!list || !list.parentNode) return null;
+    prog=document.createElement('div'); prog.id='miProg'; prog.innerHTML='<span class="mpn">0/0</span><div class="mpb"><div class="mpf"></div></div><span class="mpx"></span>';
+    var anchor=document.getElementById('crFlowBlock')||list; anchor.parentNode.insertBefore(prog, anchor);
+    safe(function(){ var card=document.querySelector('.progress-card'); if(card && 'IntersectionObserver' in window){ new IntersectionObserver(function(es){ cardVisible=es[0].isIntersecting; showProg(); },{threshold:0}).observe(card); } else { cardVisible=false; } });
+    return prog; }
+  var lastTotal=0;
+  function showProg(){ if(!prog) return; prog.style.display=(!cardVisible && lastTotal>0)?'flex':'none'; }
+  if(typeof renderProgress==='function'){
+    var _rpgOrig=renderProgress;
+    renderProgress=function(){
+      var r=_rpgOrig.apply(this, arguments);
+      safe(function(){
+        var total=currentCheckpoints.length, done=Object.keys(checkedIn).filter(function(id){ return currentCheckpoints.find(function(c){ return c.id===id; }); }).length;
+        var p=progEl(); lastTotal=total; if(!p) return;
+        var pend=Q.filter(function(x){ return x.uid===uid() && x.shift===curShift(); }).length;
+        p.querySelector('.mpn').textContent='✓ '+done+'/'+total+' จุด';
+        p.querySelector('.mpf').style.width=(total?Math.round(done/total*100):0)+'%';
+        p.querySelector('.mpx').textContent= done>=total && total>0 ? (pend?'ส่งอยู่ '+pend:'ครบ 🎉') : ('เหลือ '+(total-done)+(pend?' · ส่งอยู่ '+pend:''));
+        if(lastDone>=0 && done>lastDone){ ['progressDisplay','progressPct'].forEach(function(id){ var e=document.getElementById(id); if(e){ e.classList.remove('mi-pop'); void e.offsetWidth; e.classList.add('mi-pop'); } }); var n=p.querySelector('.mpn'); n.classList.remove('mi-pop'); void n.offsetWidth; n.classList.add('mi-pop');
+          if(done>=total && total>0){ vibe([20,40,20]); } }
+        lastDone=done; showProg();
+      });
+      return r;
+    };
+  }
+
+  /* ===================== 11. pull down to refresh (patrol page) ===================== */
+  var ptr=null, y0=null, pulling=false, dist=0, refreshing=false;
+  function ptrEl(){ if(!ptr){ ptr=document.createElement('div'); ptr.id='miPtr'; ptr.innerHTML='<span>↻</span>'; document.body.appendChild(ptr); } return ptr; }
+  function canPull(t){
+    if(refreshing) return false;
+    if((window.scrollY||document.documentElement.scrollTop||0)>0) return false;
+    var main=document.getElementById('mainApp'); if(!main || main.style.display==='none') return false;
+    var pp=document.getElementById('patrolPanel'); if(!pp || !pp.classList.contains('active')) return false; var hm=document.getElementById('homeMenu'); if(hm && hm.style.display!=='none') return false; if(document.getElementById('helpPanel') && document.getElementById('helpPanel').style.display==='block') return false;
+    if(document.querySelector('.modal-overlay.active')) return false;
+    var n=t; while(n && n!==document.body){ if(n.nodeType===1){ var tg=n.tagName; if(tg==='TEXTAREA'||tg==='INPUT'||tg==='SELECT') return false; if(n.id==='hoWizard' || n.id==='kjcApp' || n.id==='usrApp' || n.id==='regApp') return false; var cs=null; try{ cs=getComputedStyle(n); }catch(e){} if(cs && cs.position==='fixed') return false; if(cs && /(auto|scroll)/.test(cs.overflowY) && n.scrollHeight>n.clientHeight && n.scrollTop>0) return false; } n=n.parentNode; }
+    return true;
+  }
+  document.addEventListener('touchstart', function(e){ safe(function(){ if(e.touches.length!==1){ y0=null; return; } if(!canPull(e.target)){ y0=null; return; } y0=e.touches[0].clientY; pulling=false; dist=0; }); }, {passive:true});
+  document.addEventListener('touchmove', function(e){ safe(function(){ if(y0===null) return; if((window.scrollY||0)>0){ y0=null; reset(); return; } dist=e.touches[0].clientY-y0; if(dist>12){ pulling=true; var p=ptrEl(), d=Math.min(dist-12,90); p.style.transition='none'; p.style.opacity=String(Math.min(1,d/60)); p.style.transform='translateY('+(d-40)+'px) rotate('+(d*3)+'deg)'; } }); }, {passive:true});
+  function reset(){ if(!ptr) return; ptr.style.transition='transform .25s, opacity .25s'; ptr.style.opacity='0'; ptr.style.transform='translateY(-40px)'; ptr.classList.remove('spin'); }
+  document.addEventListener('touchend', function(){ safe(function(){ if(y0===null) return; var go=pulling && dist>=82; y0=null; pulling=false; if(!go){ reset(); return; } doRefresh(); }); }, {passive:true});
+  document.addEventListener('touchcancel', function(){ y0=null; pulling=false; reset(); }, {passive:true});
+  async function doRefresh(){
+    if(refreshing) return; refreshing=true; var p=ptrEl(); p.style.transition='transform .2s'; p.style.transform='translateY(22px)'; p.style.opacity='1'; p.classList.add('spin'); vibe(10);
+    try{
+      Q.forEach(function(x){ if(x.st==='wait') x.next=0; }); kick();
+      var sh=curShift();
+      if(sh && typeof setActiveShift==='function' && typeof SHIFT_DEFS!=='undefined' && SHIFT_DEFS[sh]){ await setActiveShift(sh); }
+      else { var t=await api('getTodayPatrol',{userId:uid()}); if(t && t.history){ history=t.history; checkedIn=_ciFromHistory(t.history, null, t.checkedIn); } renderAll(); }
+      safe(function(){ showToast('✓ อัปเดตแล้ว','success',{ms:1500}); });
+    }catch(e){ safe(function(){ showToast('⚠️ รีเฟรชไม่สำเร็จ — ลองใหม่','error'); }); }
+    finally{ refreshing=false; reset(); }
+  }
+  window._miRefresh=doRefresh;
+})();
+</script>
+
 </body>
 </html>
