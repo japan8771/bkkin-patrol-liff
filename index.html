@@ -1100,12 +1100,27 @@ let incPhotos = [];           // multi-photo for incident
 let selectedSeverity = null;
 
 // ============ Utility ============
-function showToast(msg, type) {
-  const t = document.getElementById('toast');
-  t.textContent = msg;
-  t.className = 'toast' + (type ? ' ' + type : '') + ' show';
-  setTimeout(() => t.classList.remove('show'), 2800);
+/* MI v1: toast queue (one at a time, no duplicates), optional action button, light haptics */
+var __miToastQ=[], __miToastOn=null;
+function _miVibe(type){ try{ if(!navigator.vibrate) return; if(type==='error') navigator.vibrate([30,60,30]); else if(type==='success') navigator.vibrate(15); }catch(e){} }
+function showToast(msg, type, opts) {
+  opts=opts||{}; msg=String(msg==null?'':msg);
+  if(__miToastOn && __miToastOn.msg===msg) return;
+  if(__miToastQ.some(function(q){ return q.msg===msg; })) return;
+  __miToastQ.push({msg:msg, type:type||'', opts:opts});
+  if(!__miToastOn) _miToastNext();
 }
+function _miToastNext(){
+  var t=document.getElementById('toast'); var q=__miToastQ.shift(); if(!t||!q){ __miToastOn=null; return; }
+  __miToastOn=q; t.textContent=q.msg;
+  if(q.opts.action){ var b=document.createElement('button'); b.className='mi-tact'; b.textContent=q.opts.action.label; b.onclick=function(ev){ ev.stopPropagation(); try{ q.opts.action.fn(); }catch(e){} clearTimeout(q.timer); _miToastDone(t); }; t.appendChild(b); t.style.pointerEvents='auto'; } else { t.style.pointerEvents='none'; }
+  t.className='toast'+(q.type?' '+q.type:'')+' show'; _miVibe(q.type);
+  q.timer=setTimeout(function(){ _miToastDone(t); }, q.opts.ms || (q.type==='error'?4000:(q.opts.action?5000:2800)));
+}
+function _miToastDone(t){ t.classList.remove('show'); t.style.pointerEvents='none'; setTimeout(function(){ __miToastOn=null; _miToastNext(); }, 320); }
+function _miHM(){ try{ return new Date().toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'}); }catch(e){ return ''; } }
+/* skeleton placeholder while a list loads */
+function _skel(n, cap){ var h='<div class="mi-skelwrap" aria-busy="true">'+(cap?'<div class="mi-skelcap">'+cap+'</div>':''); for(var i=0;i<(n||3);i++) h+='<div class="mi-skel"><div class="mi-sk1"></div><div class="mi-sk2"></div></div>'; return h+'</div>'; }
 
 function setLoader(msg) {
   document.getElementById('loaderMsg').textContent = msg || 'กำลังโหลด...';
@@ -1463,7 +1478,7 @@ function renderCheckpoints() {
 let historyItems30 = null;
 async function renderHistory() {
   const list = document.getElementById('historyList');
-  list.innerHTML = '<div class="empty">⏳ กำลังโหลดประวัติ 30 วันล่าสุด...</div>';
+  list.innerHTML = _skel(4,'กำลังโหลดประวัติ 30 วันล่าสุด');
   // Load today's incidents in parallel (no blocking)
   loadTodayIncidents();
   try {
@@ -1564,7 +1579,7 @@ var _dailyReportUrls={};
 async function renderDailyReportPane(){
   var pane=document.getElementById('dailyReportPane');
   if(!pane) return;
-  pane.innerHTML='<div style="font-size:12px;color:#666;padding:14px;text-align:center;">⏳ กำลังโหลดรายการ...</div>';
+  pane.innerHTML=_skel(3,'กำลังโหลดรายการ');
 __reportMark('daily');   try{ var resp=await api('genDailyReport',{ list:true }, true); _dailyReportUrls=(resp&&resp.reports)||{}; }catch(e){ _dailyReportUrls={}; }
   var today=new Date();
   var html='<div style="font-size:12px;color:#666;margin-bottom:10px;line-height:1.5;">กด <b>📖 เปิดดู</b> เพื่อโหลดรายงานประจำวันมาดู (ทุกคนเปิดดูได้) · วันที่ยังไม่มีให้กด <b>📑 สร้าง &amp; ส่ง</b></div>';
@@ -2162,7 +2177,7 @@ async function showClockIn(){
 }
 async function renderClockInScreen(){
   var body=document.getElementById('ciBody'); if(!body) return;
-  body.innerHTML='<div style="text-align:center;color:#8b8fa3;padding:24px;">⏳ กำลังโหลด...</div>';
+  body.innerHTML=_skel(3);
   var att=null; try{ att=await api('getTodayAttendance',{userId:_uid()}); }catch(e){}
   if(att && att.clockedIn && !window.__ciForcePick){
     var sh=att.shift||''; var sd=(SHIFT_DEFS&&SHIFT_DEFS[sh])||{};
@@ -2869,8 +2884,8 @@ async function _recPick(inp, arr, thumbId, max){
 }
 function _fileToDataURL(file){ return new Promise(function(res,rej){ var r=new FileReader(); r.onload=function(e){res(e.target.result);}; r.onerror=rej; r.readAsDataURL(file); }); }
 function _renderThumbs(arr, id){ var el=document.getElementById(id); if(!el)return;
-  el.innerHTML=arr.map(function(d,i){ return '<div class="thmb"><img src="'+_imgUrl(d)+'"><button onclick="_rmThumb(\''+id+'\','+i+')">×</button></div>'; }).join(''); }
-function _rmThumb(id,i){ var map={crFireThumbs:CR_fire,crElevThumbs:CR_elev,crCctvThumbs:CR_cctv,crFaThumbs:CR_fa,cpThumbs:CP_photos,coThumbs:CO_photos,ovThumbs:OV_photos,slThumbs:SL_photos}; var arr=map[id]; if(arr){arr.splice(i,1);_renderThumbs(arr,id);} }
+  el.innerHTML=arr.map(function(d,i){ var pend=/^data:/.test(String(d||'')); return '<div class="thmb'+(pend?' mi-pend':'')+'"><img src="'+_imgUrl(d)+'">'+(pend?'<span class="mi-pendb">รอส่ง</span>':'')+'<button onclick="_rmThumb(\''+id+'\','+i+')" aria-label="ลบรูป">×</button></div>'; }).join(''); }
+function _rmThumb(id,i){ var map={crFireThumbs:CR_fire,crElevThumbs:CR_elev,crCctvThumbs:CR_cctv,crFaThumbs:CR_fa,cpThumbs:CP_photos,coThumbs:CO_photos,ovThumbs:OV_photos,slThumbs:SL_photos}; var arr=map[id]; if(arr){ var gone=arr.splice(i,1)[0]; _renderThumbs(arr,id); if(gone!==undefined) showToast('ลบรูปแล้ว','',{action:{label:'↩ เลิกทำ',fn:function(){ arr.splice(Math.min(i,arr.length),0,gone); _renderThumbs(arr,id); }}}); } }
 /* Control Room */
 function _applyLiftState(){ document.querySelectorAll('#crScreen .liftb').forEach(function(btn){ var k=((btn.querySelector('.lid')||{}).textContent)||''; var v=CR_elevSt[k]; var ok=!(v===false||v==='down'||v==='DOWN'||v==='เสีย'); btn.className='liftb '+(ok?'ok':'bad'); var st=btn.querySelector('.lst'); if(st)st.textContent=ok?'ปกติ':'เสีย'; }); }
 async function showControlRoom(){ _hideAllMain(); var s=document.getElementById('crScreen'); if(s)s.style.display='block'; window.scrollTo(0,0); crDvrReset(); CR_NOTIFIED=false; CR_CCTV_EXTRA=''; crDvrSync(); crDvrRender(); CR_fa=[]; CR_faSt=''; CR_faNote=''; _renderThumbs(CR_fa,'crFaThumbs'); crFaRender();
@@ -2908,7 +2923,7 @@ async function crAutoSave(){
   try{
     var _crL0=CR_fire.length,_crE0=CR_elev.length,_crC0=CR_cctv.length,_crF0=CR_fa.length; var r=await api('saveControlRoom',p,true);
     if(r&&r.success){
-      if(ind){ind.textContent='✓ บันทึกแล้ว';ind.style.color='#27ae60';}
+      if(ind){ind.textContent='✓ บันทึกแล้ว '+_miHM();ind.style.color='#27ae60';}
       try{ var g=await api('getControlRoomToday',{userId:_uid(),shift:_shiftId()}); if(g&&g.exists){ CR_fire = (CR_fire.length===_crL0)?((g.firePhotos||[]).slice()):CR_fire; CR_elev = (CR_elev.length===_crE0)?((g.elevPhotos||[]).slice()):CR_elev; CR_cctv = (CR_cctv.length===_crC0)?((g.cctvPhotos||[]).slice()):CR_cctv; _renderThumbs(CR_fire,'crFireThumbs'); _renderThumbs(CR_elev,'crElevThumbs'); _renderThumbs(CR_cctv,'crCctvThumbs'); CR_fa=(CR_fa.length===_crF0)?((g.faPhotos||[]).slice()):CR_fa; _renderThumbs(CR_fa,'crFaThumbs'); } }catch(e){}
     } else if(ind){ind.textContent='⚠️ บันทึกไม่สำเร็จ — ลองแก้อีกครั้ง';ind.style.color='#e74c3c';}
   }catch(e){ if(ind){ind.textContent='⚠️ บันทึกไม่สำเร็จ (เน็ต) — จะลองใหม่';ind.style.color='#e74c3c';} }
@@ -3008,7 +3023,7 @@ async function cpAutoSave(){
   var p={ userId:_uid(), userName:_uname(), shift:_shiftId(),
     carsAround:document.getElementById('cpAround').textContent, carsLift:document.getElementById('cpLift').textContent, motorcycles:document.getElementById('cpMoto').textContent, photos:CP_photos };
   try{ var r=await api('saveCarPark',p,true);
-    if(r&&r.success){ if(ind){ind.textContent='✓ บันทึกแล้ว';ind.style.color='#27ae60';} }
+    if(r&&r.success){ if(ind){ind.textContent='✓ บันทึกแล้ว '+_miHM();ind.style.color='#27ae60';} }
     else if(ind){ind.textContent='⚠️ บันทึกไม่สำเร็จ';ind.style.color='#e74c3c';}
   }catch(e){ if(ind){ind.textContent='⚠️ บันทึกไม่สำเร็จ (เน็ต)';ind.style.color='#e74c3c';} }
   __cpSaving=false;
@@ -3116,7 +3131,7 @@ async function slAutoSave(){
   if(!title && !detail){ if(ind){ind.textContent='💾 บันทึกอัตโนมัติ';ind.style.color='#27ae60';} return; }
   if(__slSaving){ slScheduleSave(); return; }
   __slSaving=true;
-  try{ var r=await api('saveSecurityLog',slPayload(),true); if(r&&r.success){ if(r.logId)SL_EDIT_ID=r.logId; if(ind){ind.textContent='✓ บันทึกแล้ว';ind.style.color='#27ae60';} } else if(ind){ind.textContent='⚠️ บันทึกไม่สำเร็จ';ind.style.color='#e74c3c';} }
+  try{ var r=await api('saveSecurityLog',slPayload(),true); if(r&&r.success){ if(r.logId)SL_EDIT_ID=r.logId; if(ind){ind.textContent='✓ บันทึกแล้ว '+_miHM();ind.style.color='#27ae60';} } else if(ind){ind.textContent='⚠️ บันทึกไม่สำเร็จ';ind.style.color='#e74c3c';} }
   catch(e){ if(ind){ind.textContent='⚠️ บันทึกไม่สำเร็จ (เน็ต)';ind.style.color='#e74c3c';} }
   __slSaving=false;
 }
@@ -3174,7 +3189,7 @@ function hhRenderTabs(){document.querySelectorAll('#hhTabs .hhtab').forEach(func
 function hhChDay(n){var d=new Date(hhDate+'T00:00:00');d.setDate(d.getDate()+n);hhDate=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');loadHandoverHist();}
 function hhToday(){hhDate=_todayStr();loadHandoverHist();}
 function hhSetShift(s){hhShift=s;hhRenderTabs();hhRender();}
-async function loadHandoverHist(){var lbl=document.getElementById('hhDateLabel');if(lbl)lbl.textContent=_fmtTh(hhDate);document.getElementById('hhList').innerHTML='<div class="hh-empty">⏳ กำลังโหลด...</div>';try{var r=await api('getHandoverHistory',{date:hhDate});hhData=(r&&r.items)||[];}catch(e){hhData=[];}hhRender();}
+async function loadHandoverHist(){var lbl=document.getElementById('hhDateLabel');if(lbl)lbl.textContent=_fmtTh(hhDate);document.getElementById('hhList').innerHTML=_skel(3);try{var r=await api('getHandoverHistory',{date:hhDate});hhData=(r&&r.items)||[];}catch(e){hhData=[];}hhRender();}
 function hhRender(){var list=hhData.filter(function(n){return hhShift==='all'||n.fromShift===hhShift;});var box=document.getElementById('hhList');if(!list.length){box.innerHTML='<div class="hh-empty">📝<br>ไม่มีโน้ตมอบกะในวัน / รอบกะนี้</div>';return;}box.innerHTML=list.map(function(n){var ack=(n.status==='acknowledged'||n.ackBy)?'<span class="hh-ack ok">✓ รับทราบโดย '+_esc(n.ackBy||'-')+'</span>':'<span class="hh-ack wait">⏳ ยังไม่มีคนรับทราบ</span>';var _own=(typeof guardInfo!=='undefined'&&guardInfo&&n.id&&n.fromGuardName&&guardInfo.displayName&&String(n.fromGuardName)===String(guardInfo.displayName));var editBtn=_own?'<div style="margin-top:8px;"><button onclick="editHandoverById(\''+n.id+'\')" style="padding:6px 12px;background:#fff;border:1px solid #1565C0;color:#1565C0;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">✏️ แก้ไขโน้ต</button></div>':'';return '<div class="hh-note"><div class="hh-r1"><div class="hh-dir">🔄 '+_shLabel(n.fromShift)+' → '+_shLabel(n.toShift)+'</div><div class="hh-tm">🕐 '+(n.time||'')+'</div></div><div class="hh-fr">จาก '+_esc(n.fromGuardName||'-')+'</div><div class="hh-tx">'+_esc(n.note||'')+'</div>'+ack+editBtn+'</div>';}).join('');}
 var swapTo='afternoon';
 function showSwap(){_hideAllMain();var s=document.getElementById('swapScreen');if(s)s.style.display='block';window.scrollTo(0,0);swapInit();}
@@ -3229,7 +3244,7 @@ function _evMk(y,m,d){return y+'-'+String(m).padStart(2,'0')+'-'+String(d).padSt
 function evNav(dir){var p=_evP(evDate);var dt=new Date(p.y,p.m-1,p.d);if(evView==='day')dt.setDate(dt.getDate()+dir);else if(evView==='week')dt.setDate(dt.getDate()+7*dir);else if(evView==='month')dt.setMonth(dt.getMonth()+dir);else dt.setFullYear(dt.getFullYear()+dir);evDate=_evMk(dt.getFullYear(),dt.getMonth()+1,dt.getDate());evLoad();}
 function evRange(){var p=_evP(evDate);var dt=new Date(p.y,p.m-1,p.d);if(evView==='day')return {start:evDate,end:evDate};if(evView==='week'){var dow=(dt.getDay()+6)%7;var mon=new Date(dt);mon.setDate(dt.getDate()-dow);var sun=new Date(mon);sun.setDate(mon.getDate()+6);return {start:_evMk(mon.getFullYear(),mon.getMonth()+1,mon.getDate()),end:_evMk(sun.getFullYear(),sun.getMonth()+1,sun.getDate())};}if(evView==='month'){var last=new Date(p.y,p.m,0).getDate();return {start:_evMk(p.y,p.m,1),end:_evMk(p.y,p.m,last)};}return {start:_evMk(p.y,1,1),end:_evMk(p.y,12,31)};}
 function evLabel(){var p=_evP(evDate);var r=evRange();if(evView==='day')return _fmtTh(evDate);if(evView==='week')return _fmtTh(r.start)+' – '+_fmtTh(r.end);if(evView==='month')return _thMonth(p.m-1)+' '+p.y;return 'ปี '+p.y;}
-function evLoad(){document.getElementById('evDateLabel').textContent=evLabel();var list=document.getElementById('evList');list.innerHTML='<div class="ev-empty">⏳ กำลังโหลด...</div>';var r=evRange();api('getEvents',{start:r.start,end:r.end}).then(function(res){evRender((res&&res.events)||[]);}).catch(function(){list.innerHTML='<div class="ev-empty">❌ โหลดไม่สำเร็จ</div>';});}
+function evLoad(){document.getElementById('evDateLabel').textContent=evLabel();var list=document.getElementById('evList');list.innerHTML=_skel(3);var r=evRange();api('getEvents',{start:r.start,end:r.end}).then(function(res){evRender((res&&res.events)||[]);}).catch(function(){list.innerHTML='<div class="ev-empty">❌ โหลดไม่สำเร็จ</div>';});}
 function _evEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function evCardHtml(e){var emo={car:'🚗',vip:'👑',event:'🎉',note:'📝'};var tags='';if(e.guestLevel==='owner')tags+='<span class="ev-tag evt-owner">OWNER</span>';else if(e.guestLevel==='vvip')tags+='<span class="ev-tag evt-vvip">VVIP</span>';else if(e.guestLevel==='vip')tags+='<span class="ev-tag evt-vip">VIP</span>';if(e.type==='car')tags+='<span class="ev-tag evt-car">จองรถ</span>';if(e.reminderHours>0)tags+='<span class="ev-tag evt-bell">🔔 '+(e.reminderHours>=24?(e.reminderHours/24)+' วัน':e.reminderHours+' ชม.')+'</span>';var loc='';if(e.parkingSpot)loc+='🅿️ '+_evEsc(e.parkingSpot);if(e.details)loc+=(loc?' · ':'')+_evEsc(e.details).replace(/\n/g,' ').substring(0,90);var thumb=e.photoUrl?'<img class="ev-thumb" src="'+_evEsc(e.photoUrl)+'" alt="">':'';return '<div class="ev-item" onclick="evOpenForm(\''+e.id+'\')"><div class="et"><div class="ett">'+_evEsc(e.time||'')+'</div><div class="eti">'+(emo[e.type]||'📌')+'</div></div><div class="em"><div class="emt">'+_evEsc(e.title)+'</div>'+(loc?'<div class="eml">'+loc+'</div>':'')+(tags?'<div class="ev-tags">'+tags+'</div>':'')+'<div class="ew">เพิ่มโดย '+_evEsc(e.createdByName||'-')+' · แตะเพื่อแก้ไข</div></div>'+thumb+'</div>';}
 function evGroup(evs){var m={};(evs||[]).forEach(function(e){(m[e.date]=m[e.date]||[]).push(e);});return m;}
@@ -4082,5 +4097,45 @@ window.usrSet=async function(gid,role,status){
 </script>
 <!-- ===== /KJC MODULE ===== -->
 
+<!-- ===== MICRO-INTERACTIONS v1 (2026-12) — visual feedback only; no data logic changed ===== -->
+<style id="mi-style">
+button,.flowstep,.liftb,.swseg,.hhtab,.shift-pick,.addph,#crDvrUI div[onclick],#ciBody div[onclick]{-webkit-tap-highlight-color:transparent}
+button:not(:disabled):active,.flowstep:active,.liftb:active,.swseg:active,.hhtab:active,.shift-pick:active,.addph:active,#crDvrUI div[onclick]:active,#ciBody div[onclick]:active{transform:scale(.97);transition:transform .08s ease-out}
+button,.flowstep,.liftb,.swseg,.hhtab,.shift-pick,.addph{transition:transform .12s ease-out}
+.mi-tact{margin-left:12px;background:rgba(255,255,255,.18);color:inherit;border:1px solid rgba(255,255,255,.35);border-radius:14px;padding:4px 12px;font:inherit;font-weight:800;cursor:pointer;min-height:30px}
+#miNet{position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:100001;background:rgba(16,24,40,.88);color:#e6f6f3;font-size:12px;font-weight:700;padding:6px 14px;border-radius:16px;opacity:0;transition:opacity .25s;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+#miNet.slow{background:rgba(120,72,0,.92);color:#fff3d6}
+.mi-skelwrap{padding:6px 2px}
+.mi-skelcap{font-size:12px;color:#8b8fa3;text-align:center;margin:2px 0 10px}
+.mi-skel{border-radius:12px;padding:14px;margin-bottom:10px;background:rgba(127,140,160,.08);border:1px solid rgba(127,140,160,.14)}
+.mi-sk1,.mi-sk2{height:12px;border-radius:6px;background:linear-gradient(90deg,rgba(127,140,160,.16) 25%,rgba(127,140,160,.32) 50%,rgba(127,140,160,.16) 75%);background-size:200% 100%;animation:miShim 1.2s linear infinite}
+.mi-sk1{width:60%;margin-bottom:9px}.mi-sk2{width:90%}
+@keyframes miShim{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.thmb.mi-pend img{opacity:.85}
+.mi-pendb{position:absolute;left:3px;bottom:3px;background:rgba(183,121,31,.92);color:#fff;font-size:9.5px;font-weight:800;padding:1px 6px;border-radius:8px;pointer-events:none}
+.mi-retry{cursor:pointer;text-decoration:underline}
+@media (prefers-reduced-motion: reduce){ *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important} button:active,.flowstep:active,.liftb:active,.swseg:active,.hhtab:active,.shift-pick:active,.addph:active,#crDvrUI div[onclick]:active,#ciBody div[onclick]:active{transform:none!important} }
+</style>
+<script id="mi-js">
+(function(){
+  /* request timer: after 2 s show "กำลังบันทึก/โหลด… N วิ"; after 10 s say the network is slow (so nobody taps twice) */
+  if(typeof api!=='function' || api.__mi) return;
+  var _api=api, pend=0, pendPost=0, t0=0, timer=null, el=null;
+  function pill(){ if(!el){ el=document.createElement('div'); el.id='miNet'; el.setAttribute('role','status'); document.body.appendChild(el); } return el; }
+  function tick(){ var e=pill(); if(pend<=0){ e.style.opacity='0'; return; } var sec=Math.floor((Date.now()-t0)/1000); if(sec<2){ e.style.opacity='0'; return; }
+    var what=pendPost>0?'กำลังบันทึก':'กำลังโหลด'; if(sec>=10){ e.className='slow'; e.textContent='🐢 เน็ตช้า · '+what+'ต่อ… '+sec+' วิ'; } else { e.className=''; e.textContent='⏳ '+what+'… '+sec+' วิ'; } e.style.opacity='1'; }
+  var wrapped=async function(action, params, isPost){
+    if(pend===0){ t0=Date.now(); clearInterval(timer); timer=setInterval(tick,500); }
+    pend++; if(isPost) pendPost++;
+    try{ return await _api.apply(this, arguments); }
+    finally{ pend--; if(isPost) pendPost--; if(pend<=0){ pend=0; pendPost=0; clearInterval(timer); timer=null; if(el) el.style.opacity='0'; } }
+  };
+  wrapped.__mi=true; api=wrapped; try{ window.api=wrapped; }catch(e){}
+  /* failed auto-save: tap the status line to send again */
+  var saveFns={crSaveInd:'crScheduleSave', cpSaveInd:'cpScheduleSave', slSaveInd:'slScheduleSave'};
+  document.addEventListener('click', function(ev){ var t=ev.target; if(!t||!t.id||!saveFns[t.id]) return; if(!/⚠/.test(t.textContent||'')) return; var fn=window[saveFns[t.id]]; if(typeof fn==='function'){ fn(); } }, true);
+  try{ new MutationObserver(function(ms){ ms.forEach(function(m){ var t=m.target.nodeType===3?m.target.parentNode:m.target; if(t&&t.id&&saveFns[t.id]){ var bad=/⚠/.test(t.textContent||''); t.classList.toggle('mi-retry', bad); if(bad && !/แตะเพื่อส่งใหม่/.test(t.textContent)) t.textContent=t.textContent+' · แตะเพื่อส่งใหม่'; } }); }).observe(document.body,{subtree:true,childList:true,characterData:true}); }catch(e){}
+})();
+</script>
 </body>
 </html>
