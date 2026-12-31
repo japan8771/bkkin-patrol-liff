@@ -1224,8 +1224,8 @@ async function initLIFF() {
     guardInfo = status;
     /* KJC: route by team (รปภ. KJC เห็นเฉพาะหน้าเดินตรวจ KJC) */
     try{ var __me = await __kjP; window.__kjcMe = __me;
-      var __to = (new URLSearchParams(location.search)).get('to') || '';
-      if(__me && __me.success && (( __me.team === 'kjc' && !__me.isManager) || (__me.isManager && __to === 'kjc'))){ kjcStart(status); return; }
+      var __to = (new URLSearchParams(location.search)).get('to') || ''; try{ if(!__to && typeof _qparam==='function') __to=_qparam('to')||''; }catch(_q){}
+      if(__me && __me.success && (( __me.team === 'kjc' && !__me.isManager) || (__me.isManager && (__to === 'kjc' || __to === 'kfw')))){ kjcStart(status); return; }
       if(__me && __me.isManager){ setTimeout(function(){ try{ var t=document.getElementById('noUsrTile'); if(t){ t.style.display=''; var b=document.getElementById('noUsrBadge'); if(b&&__me.pendingUsers){ b.textContent=__me.pendingUsers+' รออนุมัติ'; b.style.display=''; } } if(__to==='users') usrOpen(); }catch(_t){} }, 300); }
     }catch(_k){}
     await loadAll();
@@ -3982,6 +3982,7 @@ window.kjcStart=async function(status){
   document.getElementById('kjName').textContent=(status&&status.displayName)||'';
   await kjLoad();
   try{ window.kfwRefresh && kfwRefresh(); }catch(e){}
+  try{ var _t=(typeof _qparam==='function')?_qparam('to'):''; if(_t==='kfw' && window.kfwOpen){ await kfwRefresh(); kfwOpen(); } }catch(e){}
 };
 async function kjLoad(){
   try{ var r=await api('kjcToday',{userId:uid()}); if(!r||!r.success) throw new Error((r&&r.error)||'โหลดไม่สำเร็จ'); KJ.data=r; kjHomeRender(); }
